@@ -56,6 +56,7 @@ Commands:
 Settings:
 - `enabled` (`boolean`, default `false`) — enable to apply the patch; disable to automatically revert to original files.
 - `autoReapply` (`boolean`, default `false`) — when `enabled` is also `true`, reapply on startup if an Orca update replaced the renderer files and the exact patterns still match.
+- `language` (`string`, default `"auto"`) — display language for notifications, command responses, and warnings (`en`, `zh-CN`, `es`, `ja`, `ko`, `pt-BR`, `de`, `fr`, `ru`, or `"auto"` to detect your system locale).
 
 After applying or reverting, reload Orca (`Ctrl+R` on Windows/Linux, `Cmd+R` on macOS).
 

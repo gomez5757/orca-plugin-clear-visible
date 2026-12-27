@@ -5,7 +5,7 @@
   "id": "clear-visible",
   "publisher": "gomez5757",
   "name": "Keep History After /clear (Experimental)",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Experimental opt-in patcher that optionally modifies Orca renderer files only when enabled by the user, keeping chat messages visible above the Context cleared divider after /clear. Disabled by default; includes SHA-256 verified backups and one-click revert.",
   "license": "MIT",
   "repository": "https://github.com/gomez5757/orca-plugin-clear-visible",
@@ -43,6 +43,25 @@
         "description": "Disabled by default. When both this setting and 'enabled' are turned on, checks on startup and reapplies the patch if an Orca update replaced the renderer files and the exact expected code patterns still match.",
         "type": "boolean",
         "default": false
+      },
+      {
+        "key": "language",
+        "title": "Language",
+        "description": "Display language for notifications, command responses, and incompatibility warnings. Use \"auto\" to detect your system locale.",
+        "type": "string",
+        "default": "auto",
+        "enum": [
+          "auto",
+          "en",
+          "zh-CN",
+          "es",
+          "ja",
+          "ko",
+          "pt-BR",
+          "de",
+          "fr",
+          "ru"
+        ]
       }
     ]
   },

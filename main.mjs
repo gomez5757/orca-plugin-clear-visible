@@ -1,6 +1,48 @@
-import { applyPatch, getStatus, revertPatch } from './patcher.mjs'
+import { resolveLocale, t } from './i18n.mjs'
+import { applyPatch, getStatus, MIN_ORCA_VERSION, revertPatch } from './patcher.mjs'
 
 const STORAGE_KEY_NOTIFIED = 'notified_version_v1'
+const MAX_MAJOR_VERSION = `${Number(MIN_ORCA_VERSION.split('.')[0]) + 1}.0.0`
+
+const STATE_KEYS = {
+  'not-found': 'state.notFound',
+  incompatible: 'state.incompatible',
+  'syntax-error': 'state.syntaxError',
+  'backup-error': 'state.backupError',
+  'write-error': 'state.writeError'
+}
+
+function formatState(locale, state) {
+  const key = STATE_KEYS[state]
+  return key ? t(locale, key) : String(state ?? '')
+}
+
+function formatReason(locale, res, fallback = '') {
+  const reason = typeof res?.reason === 'string' ? res.reason : ''
+  if (res?.state === 'incompatible') {
+    const version = res.orcaVersion ?? 'unknown'
+    if (reason.startsWith('Unsupported Orca version')) {
+      return t(locale, 'error.unsupportedVersion', {
+        version,
+        min: MIN_ORCA_VERSION,
+        max: MAX_MAJOR_VERSION
+      })
+    }
+    if (reason.startsWith('Replacement did not produce')) {
+      return t(locale, 'error.markerMissing')
+    }
+    const base = t(locale, 'error.codeMismatch', { version })
+    const counts = /\((notices=\d+, client=\d+, ambiguous=\d+)\)/.exec(reason)
+    return counts ? `${base} (${counts[1]})` : base
+  }
+  if (res?.state === 'not-found') {
+    if (reason.includes('app.asar.unpacked')) {
+      return t(locale, 'error.assetsNotFound')
+    }
+    return t(locale, 'error.resourcesNotFound')
+  }
+  return reason || fallback
+}
 
 async function showNotification(orca, title, body) {
   try {
@@ -28,24 +70,26 @@ async function getConfig(orca) {
     const cfg = await orca.settings.get()
     return {
       enabled: cfg?.enabled === true,
-      autoReapply: cfg?.autoReapply === true
+      autoReapply: cfg?.autoReapply === true,
+      language: typeof cfg?.language === 'string' ? cfg.language : 'auto'
     }
   } catch {
     // Safe fail-closed defaults: never patch if settings cannot be read.
     return {
       enabled: false,
-      autoReapply: false
+      autoReapply: false,
+      language: 'auto'
     }
   }
 }
 
-async function handleApply(orca, { oncePerVersion = false } = {}) {
+async function handleApply(orca, { oncePerVersion = false, locale = 'en' } = {}) {
   const res = applyPatch()
   orca.log(`[apply] ${JSON.stringify(res)}`)
 
   if (res.ok && res.changed) {
-    const title = 'Keep History After /clear applied'
-    const body = `Patched Orca v${res.orcaVersion}. Reload Orca (Ctrl+R / Cmd+R) to activate it.`
+    const title = t(locale, 'notify.applied.title')
+    const body = t(locale, 'notify.applied.body', { version: res.orcaVersion })
     if (oncePerVersion) {
       await notifyOncePerVersion(orca, `applied:${res.orcaVersion}`, title, body)
     } else {
@@ -55,21 +99,21 @@ async function handleApply(orca, { oncePerVersion = false } = {}) {
     await notifyOncePerVersion(
       orca,
       `incompatible:${res.orcaVersion}`,
-      'Keep History After /clear paused',
-      `Orca v${res.orcaVersion} did not match the expected code or version. No files were modified.`
+      t(locale, 'notify.incompatible.title'),
+      t(locale, 'notify.incompatible.body', { version: res.orcaVersion ?? 'unknown' })
     )
   } else if (!res.ok && !oncePerVersion) {
     await showNotification(
       orca,
-      'Keep History After /clear failed',
-      res.reason || 'Could not apply patch. Check plugin logs for details.'
+      t(locale, 'notify.applyFailed.title'),
+      formatReason(locale, res, t(locale, 'notify.applyFailed.fallback'))
     )
   }
 
   return res
 }
 
-async function handleRevert(orca, { force = false } = {}) {
+async function handleRevert(orca, { force = false, locale = 'en' } = {}) {
   const current = getStatus()
   if (!force && current.state !== 'applied' && current.state !== 'partial') {
     return current
@@ -81,14 +125,14 @@ async function handleRevert(orca, { force = false } = {}) {
   if (res.ok && res.changed) {
     await showNotification(
       orca,
-      'Keep History After /clear reverted',
-      `Restored original Orca v${res.orcaVersion} files. Reload Orca (Ctrl+R / Cmd+R) to apply.`
+      t(locale, 'notify.reverted.title'),
+      t(locale, 'notify.reverted.body', { version: res.orcaVersion })
     )
   } else if (!res.ok && force) {
     await showNotification(
       orca,
-      'Keep History After /clear revert failed',
-      res.reason || 'Could not restore original files. Check plugin logs for details.'
+      t(locale, 'notify.revertFailed.title'),
+      formatReason(locale, res, t(locale, 'notify.revertFailed.fallback'))
     )
   }
 
@@ -98,38 +142,59 @@ async function handleRevert(orca, { force = false } = {}) {
 export default async function activate(orca) {
   let prevConfig = await getConfig(orca)
 
+  const currentLocale = async () => {
+    const cfg = await getConfig(orca)
+    return resolveLocale(cfg.language)
+  }
+
   orca.commands.register('apply', async () => {
-    const res = await handleApply(orca, { oncePerVersion: false })
+    const locale = await currentLocale()
+    const res = await handleApply(orca, { oncePerVersion: false, locale })
     if (res.ok && res.changed) {
-      return `Applied patch to Orca v${res.orcaVersion}. Reload Orca (Ctrl+R / Cmd+R) to activate.`
+      return t(locale, 'command.apply.done', { version: res.orcaVersion })
     }
     if (res.ok) {
-      return `Patch is already applied to Orca v${res.orcaVersion}.`
+      return t(locale, 'command.apply.already', { version: res.orcaVersion })
     }
-    return `Could not apply patch: ${res.reason}`
+    return t(locale, 'command.apply.failed', {
+      reason: formatReason(locale, res, t(locale, 'notify.applyFailed.fallback'))
+    })
   })
 
   orca.commands.register('revert', async () => {
-    const res = await handleRevert(orca, { force: true })
+    const locale = await currentLocale()
+    const res = await handleRevert(orca, { force: true, locale })
     if (res.ok && res.changed) {
-      return `Restored original Orca v${res.orcaVersion} files. Reload Orca (Ctrl+R / Cmd+R) to apply.`
+      return t(locale, 'command.revert.done', { version: res.orcaVersion })
     }
     if (res.ok) {
-      return `Orca v${res.orcaVersion} is already using its original files.`
+      return t(locale, 'command.revert.already', { version: res.orcaVersion })
     }
-    return `Could not revert patch: ${res.reason}`
+    return t(locale, 'command.revert.failed', {
+      reason: formatReason(locale, res, t(locale, 'notify.revertFailed.fallback'))
+    })
   })
 
   orca.commands.register('status', async () => {
+    const locale = await currentLocale()
     const s = getStatus()
-    if (!s.ok) return `Status: ${s.state} — ${s.reason}`
+    if (!s.ok) {
+      return t(locale, 'command.status.error', {
+        state: formatState(locale, s.state),
+        reason: formatReason(locale, s)
+      })
+    }
     const label =
       s.state === 'applied'
-        ? 'Applied (history stays visible after /clear)'
+        ? t(locale, 'command.status.applied')
         : s.state === 'unpatched'
-          ? 'Original Orca files (unpatched)'
-          : 'Partially patched'
-    return `Orca v${s.orcaVersion}: ${label}. Verified backup: ${s.hasBackup ? 'yes' : 'no'}.`
+          ? t(locale, 'command.status.unpatched')
+          : t(locale, 'command.status.partial')
+    return t(locale, 'command.status.summary', {
+      version: s.orcaVersion,
+      label,
+      backup: t(locale, s.hasBackup ? 'common.yes' : 'common.no')
+    })
   })
 
   orca.settings.onDidChange(async () => {
@@ -138,11 +203,12 @@ export default async function activate(orca) {
     const turnedOff = prevConfig.enabled && !nextConfig.enabled
     const autoTurnedOn = !prevConfig.autoReapply && nextConfig.autoReapply
     prevConfig = nextConfig
+    const locale = resolveLocale(nextConfig.language)
 
     if (turnedOn || (nextConfig.enabled && autoTurnedOn)) {
-      await handleApply(orca, { oncePerVersion: false })
+      await handleApply(orca, { oncePerVersion: false, locale })
     } else if (turnedOff) {
-      await handleRevert(orca, { force: false })
+      await handleRevert(orca, { force: false, locale })
     }
   })
 
@@ -153,7 +219,7 @@ export default async function activate(orca) {
   }
 
   if (prevConfig.autoReapply) {
-    await handleApply(orca, { oncePerVersion: true })
+    await handleApply(orca, { oncePerVersion: true, locale: resolveLocale(prevConfig.language) })
   } else {
     const s = getStatus()
     orca.log(`[startup] autoReapply is off; status=${s.state} version=${s.orcaVersion ?? 'unknown'}`)
