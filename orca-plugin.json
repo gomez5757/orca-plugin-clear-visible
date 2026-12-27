@@ -1,0 +1,60 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "clear-visible",
+  "publisher": "gomez5757",
+  "name": "Keep History After /clear (Experimental)",
+  "version": "1.0.0",
+  "description": "Experimental opt-in patcher that optionally modifies Orca renderer files only when enabled by the user, keeping chat messages visible above the Context cleared divider after /clear. Disabled by default; includes SHA-256 verified backups and one-click revert.",
+  "license": "MIT",
+  "repository": "https://github.com/gomez5757/orca-plugin-clear-visible",
+  "engines": {
+    "orca": ">=1.4.300"
+  },
+  "pluginApi": 1,
+  "main": "main.mjs",
+  "contributes": {
+    "commands": [
+      {
+        "id": "apply",
+        "title": "Keep History After /clear: Apply patch"
+      },
+      {
+        "id": "revert",
+        "title": "Keep History After /clear: Revert to original"
+      },
+      {
+        "id": "status",
+        "title": "Keep History After /clear: Check status"
+      }
+    ],
+    "settings": [
+      {
+        "key": "enabled",
+        "title": "Enable renderer patch (experimental)",
+        "description": "Disabled by default. When turned on, safely patches two Orca renderer bundle files (with SHA-256 verified backups and syntax checks) so messages before /clear stay visible above the Context cleared divider. Turn off to restore the original files automatically. Reload Orca after toggling.",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "autoReapply",
+        "title": "Automatically reapply after Orca updates",
+        "description": "Disabled by default. When both this setting and 'enabled' are turned on, checks on startup and reapplies the patch if an Orca update replaced the renderer files and the exact expected code patterns still match.",
+        "type": "boolean",
+        "default": false
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "notifications:show"
+    }
+  ]
+}
