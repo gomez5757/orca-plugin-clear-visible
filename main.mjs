@@ -32,8 +32,14 @@ function formatReason(locale, res, fallback = '') {
       return t(locale, 'error.markerMissing')
     }
     const base = t(locale, 'error.codeMismatch', { version })
-    const counts = /\((notices=\d+, client=\d+, ambiguous=\d+)\)/.exec(reason)
-    return counts ? `${base} (${counts[1]})` : base
+    const counts = /\(notices=(\d+), client=(\d+), ambiguous=(\d+)\)/.exec(reason)
+    if (!counts) return base
+    const suffix = t(locale, 'error.matchCounts', {
+      notices: counts[1],
+      client: counts[2],
+      ambiguous: counts[3]
+    })
+    return suffix.startsWith('（') ? `${base}${suffix}` : `${base} ${suffix}`
   }
   if (res?.state === 'not-found') {
     if (reason.includes('app.asar.unpacked')) {

@@ -1,5 +1,7 @@
 # Keep History After /clear (Experimental Orca Plugin)
 
+[English](README.md) · [简体中文](README.zh-CN.md)
+
 > **WARNING: Experimental renderer patch**
 >
 > This plugin optionally modifies two compiled renderer JavaScript files inside your local Orca installation when you explicitly enable it or run its **Apply patch** command. It is **disabled by default** and never patches Orca silently on install.
