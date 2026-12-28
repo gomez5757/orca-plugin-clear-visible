@@ -1,3 +1,4 @@
+import { restoreFiles } from './restore.mjs'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
@@ -558,6 +559,9 @@ export function applyPatch(options = {}) {
     }
   }
 
+  for (const [key, file, content] of [['notices', n, nextNotices], ['client', c, nextClient]]) {
+    if (!file.alreadyPatched) existingManifest.files[key].patchedSha256 = sha256(Buffer.from(content))
+  }
   writeFileAtomic(mPath, JSON.stringify(existingManifest, null, 2), 'utf8')
 
   // Apply both files atomically; roll back previously written file if a later write fails.
@@ -633,11 +637,13 @@ export function revertPatch(options = {}) {
   }
 
   const bDir = backupDirFor(orcaVersion, backupsRoot)
-  let restored = 0
+  const plan = []
 
   for (const key of ['notices', 'client']) {
     const entry = manifest?.files?.[key]
-    if (!entry) continue
+    if (!entry?.name || path.basename(entry.name) !== entry.name) {
+      return { ok: false, changed: false, orcaVersion, reason: 'Incomplete backup manifest' }
+    }
 
     const check = verifyBackupEntry(entry, bDir)
     if (!check.ok) {
@@ -659,20 +665,22 @@ export function revertPatch(options = {}) {
       }
     }
 
-    const curBuf = readFileSync(destFile)
-    if (sha256(curBuf) !== entry.originalSha256) {
-      writeFileAtomic(destFile, check.buf)
-      if (sha256(readFileSync(destFile)) !== entry.originalSha256) {
-        return {
-          ok: false,
-          changed: false,
-          orcaVersion,
-          reason: `Checksum verification failed after restoring ${entry.name}.`
-        }
+    const origBuf = check.buf
+    const before = readFileSync(destFile)
+    if (!before.equals(origBuf)) {
+      // Older versions only saved the original. Rebuild the expected edit from it.
+      const source = origBuf.toString('utf8')
+      const expected = key === 'client'
+        ? source.replace(CLIENT_RE, CLIENT_REPLACEMENT)
+        : source.replace(NOTICES_RE, NOTICES_REPLACEMENT)
+      const known = entry.patchedSha256 || sha256(Buffer.from(expected))
+      if (sha256(before) !== known) {
+        return { ok: false, changed: false, orcaVersion, reason: 'Unexpected changes in ' + entry.name }
       }
-      restored += 1
     }
+    plan.push({ file: destFile, before, after: origBuf })
   }
+  const restored = restoreFiles(plan)
 
   return {
     ok: true,
